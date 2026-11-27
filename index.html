@@ -251,6 +251,8 @@ details.how .rules{margin-top:8px}
         <li>助動詞の球が上から転がってくる</li>
         <li>同じ意味をもつ球を、指やマウスでなぞって3つ以上つなぐと消える</li>
         <li>時間切れのあと、つなげなかった助動詞を意味つきで復習できる</li>
+        <li>違う助動詞を3〜4種類つないで消すと「★ばくだん球」が降ってくる。タップするとまわりの球をまとめて壊せて、1個500点</li>
+        <li>5種類以上をつないで消すと「全」の文字の「全消し球」が降ってくる。タップすると盤面の球がすべて消え、1個500点</li>
         <li>同じ名前で遊ぶと、ベストスコアがランキングに残る</li>
       </ul>
     </details>
@@ -323,6 +325,10 @@ const WORDS=[
 const TAU=Math.PI*2;
 const $=id=>document.getElementById(id);
 WORDS.forEach((o,i)=>{o.i=i;o.len=Array.from(o.w).length;o.hue=Math.round((i*137.508)%360);o.set=new Set(o.mean);});
+/* ばくだん球: 違う助動詞を3種類以上つないで消すと1つ降ってくる。タップで周囲を壊す */
+const WILD={w:'★',mean:[],conn:'',i:-1,len:1,hue:45,set:new Set(),wild:true};
+/* 全消し球: 5種類以上を同時に消すと1つ降ってくる。タップで盤面の球をすべて壊す */
+const WIPE={w:'全',mean:[],conn:'',i:-1,len:1,hue:45,set:new Set(),wild:true,wipe:true};
 const BY_MEAN={};
 WORDS.forEach(o=>o.mean.forEach(m=>{(BY_MEAN[m]=BY_MEAN[m]||[]).push(o);}));
 const MEAN_KEYS=Object.keys(BY_MEAN);
@@ -364,15 +370,19 @@ $('best').textContent=best;
 function infoIdle(){
   info.className='chaininfo'; info.textContent='';
   const s=document.createElement('span'); s.className='hint';
-  s.textContent='同じ意味の助動詞を3つ以上、なぞってつなごう';
+  s.textContent='同じ意味の助動詞を3つ以上なぞってつなごう（★はタップで爆発）';
   info.appendChild(s);
 }
 function infoChain(){
   info.className='chaininfo'; info.textContent='';
   const n=document.createElement('span'); n.className='n'; n.textContent=chain.length+'つ';
   info.appendChild(n);
-  common.slice(0,4).forEach(m=>{const c=document.createElement('span');c.className='chip';c.textContent=m;info.appendChild(c);});
-  if(common.length>4){const o=document.createElement('span');o.className='more';o.textContent='ほか'+(common.length-4);info.appendChild(o);}
+  if(chain.every(b=>b.w.wild)){
+    const c=document.createElement('span');c.className='chip';c.textContent='★ どの意味にもなる';info.appendChild(c);
+  }else{
+    common.slice(0,4).forEach(m=>{const c=document.createElement('span');c.className='chip';c.textContent=m;info.appendChild(c);});
+    if(common.length>4){const o=document.createElement('span');o.className='more';o.textContent='ほか'+(common.length-4);info.appendChild(o);}
+  }
 }
 function infoWarn(t){
   info.className='chaininfo warn'; info.textContent='';
@@ -404,12 +414,12 @@ function startGame(){
 function spawn(w,x,y){
   x=Math.max(R,Math.min(W-R,x));
   balls.push({id:++uid,w:w,x:x,y:y,px:x,py:y-5,sel:false,shake:0,rej:0});
-  appeared[w.i]++;
+  if(w.i>=0) appeared[w.i]++;
 }
 const DROP_N=6;   // 一度に落ちてくる球の数（増やすと一度にたくさん降ってくる）
 function genGroup(){
   let words,x;
-  const settled=balls.filter(b=>!b.sel&&b.y>R&&b.y<H);
+  const settled=balls.filter(b=>!b.sel&&!b.w.wild&&b.y>R&&b.y<H);
   if(settled.length>6&&Math.random()<0.45){
     const b=pick(settled); const m=pick(b.w.mean); const cand=BY_MEAN[m];
     words=[]; for(let i=0;i<Math.max(2,DROP_N-2);i++) words.push(pick(cand));
@@ -485,11 +495,15 @@ function hit(x,y,thr){
 }
 function recompute(){
   if(!chain.length){common=[];return;}
-  common=chain[0].w.mean.slice();
-  for(let i=1;i<chain.length;i++){common=common.filter(m=>chain[i].w.set.has(m));}
+  common=null;
+  for(const b of chain){
+    if(b.w.wild) continue;
+    common=(common===null)?b.w.mean.slice():common.filter(m=>b.w.set.has(m));
+  }
+  if(common===null) common=MEAN_KEYS.slice();   // なんでも球だけのとき
 }
 function tryAdd(x,y){
-  const b=hit(x,y,R*0.82); if(!b) return;
+  const b=hit(x,y,R*0.82); if(!b||b.w.wild) return;   // ★は線でつなげない（タップで爆発）
   const lastB=chain[chain.length-1];
   if(b===lastB) return;
   if(chain.length>=2&&b===chain[chain.length-2]){
@@ -498,7 +512,7 @@ function tryAdd(x,y){
   if(b.sel) return;
   const dx=b.x-lastB.x, dy=b.y-lastB.y;
   if(dx*dx+dy*dy>(R*2.8)*(R*2.8)) return;
-  const inter=common.filter(m=>b.w.set.has(m));
+  const inter=b.w.wild?common:common.filter(m=>b.w.set.has(m));
   if(!inter.length){
     const now=performance.now();
     if(now-b.rej>700){
@@ -516,8 +530,9 @@ cv.addEventListener('pointerdown',e=>{
   const p=pos(e); lastP=p;
   const b=hit(p.x,p.y,R*0.9);
   if(!b) return;
+  if(b.w.wild){explode(b);return;}
   try{cv.setPointerCapture(e.pointerId);}catch(err){}
-  chain=[b]; b.sel=true; common=b.w.mean.slice(); msgUntil=0; infoChain();
+  chain=[b]; b.sel=true; common=b.w.wild?MEAN_KEYS.slice():b.w.mean.slice(); msgUntil=0; infoChain();
 });
 cv.addEventListener('pointermove',e=>{
   if(state!=='play'||!chain.length) return;
@@ -532,13 +547,46 @@ cv.addEventListener('pointermove',e=>{
 });
 function release(){
   if(!chain.length) return;
-  if(chain.length>=3&&state==='play') commit();
+  if(chain.length>=3&&chain.some(b=>!b.w.wild)&&state==='play') commit();
   else{chain.forEach(b=>{b.sel=false;});chain=[];common=[];infoIdle();}
   lastP=null;
 }
 cv.addEventListener('pointerup',release);
 cv.addEventListener('pointercancel',()=>{chain.forEach(b=>{b.sel=false;});chain=[];common=[];infoIdle();lastP=null;});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ★をタップ: まわりの球をまとめて壊し、1個500点 */
+const BLAST=3.2;       // 爆発の広さ（球の半径の何倍か）
+const BOMB_PTS=500;    // ばくだん球で壊した1個あたりの点
+const WIPE_PTS=500;    // 全消し球で壊した1個あたりの点
+function wipeAll(b){
+  const hitList=balls.filter(o=>o.y+R>0);   // 画面に入っている球だけ
+  const n=hitList.filter(o=>!o.w.wild).length;
+  const pts=n*WIPE_PTS;
+  score+=pts; stats.cleared+=n;
+  hitList.forEach(o=>{fx.push({k:'pop',x:o.x,y:o.y,h:o.w.wild?45:o.w.hue,t:0});});
+  fx.push({k:'ring',x:b.x,y:b.y,t:0,r:Math.hypot(W,H)});
+  const dead=new Set(hitList);
+  balls=balls.filter(o=>!dead.has(o));
+  fx.push({k:'txt',x:W/2,y:H*0.4,text:'全消し！',t:0,life:80,big:true});
+  if(pts>0) fx.push({k:'txt',x:W/2,y:H*0.4+R*0.9,text:'+'+pts,t:0,life:70,big:false});
+  scoreEl.textContent=score;
+}
+function explode(b){
+  if(b.w.wipe){wipeAll(b);return;}
+  const rad=R*BLAST;
+  const hitList=balls.filter(o=>{const dx=o.x-b.x,dy=o.y-b.y;return dx*dx+dy*dy<=rad*rad;});
+  const n=hitList.filter(o=>!o.w.wild).length;
+  const pts=n*BOMB_PTS;
+  score+=pts; stats.cleared+=n;
+  hitList.forEach(o=>{fx.push({k:'pop',x:o.x,y:o.y,h:o.w.wild?45:o.w.hue,t:0});});
+  fx.push({k:'ring',x:b.x,y:b.y,t:0,r:rad});
+  const dead=new Set(hitList);
+  balls=balls.filter(o=>!dead.has(o));
+  fx.push({k:'txt',x:b.x,y:b.y-R*0.6,text:'ばくはつ！',t:0,life:70,big:true});
+  if(pts>0) fx.push({k:'txt',x:b.x,y:b.y+R*0.5,text:'+'+pts,t:0,life:60,big:false});
+  scoreEl.textContent=score;
+}
 
 function commit(){
   const n=chain.length;
@@ -550,9 +598,18 @@ function commit(){
     fx.push({k:'txt',x:W/2,y:H*0.3,text:'ボーナス！ 球+'+extra,t:0,life:70,big:true});
   }
   let cx=0,cy=0;
-  chain.forEach(b=>{cx+=b.x;cy+=b.y;cleared[b.w.i]++;fx.push({k:'pop',x:b.x,y:b.y,h:b.w.hue,t:0});});
+  chain.forEach(b=>{cx+=b.x;cy+=b.y;if(b.w.i>=0)cleared[b.w.i]++;fx.push({k:'pop',x:b.x,y:b.y,h:b.w.hue,t:0});});
   cx/=n; cy/=n;
+  // 違う種類の助動詞を同時に消したとき: 3〜4種類でばくだん球、5種類以上で全消し球が降ってくる
+  const kinds=new Set(chain.filter(b=>!b.w.wild).map(b=>b.w.i)).size;
   balls=balls.filter(b=>!b.sel);
+  if(kinds>=5){
+    spawn(WIPE,R*1.5+Math.random()*(W-R*3),-R*1.2);
+    fx.push({k:'txt',x:W/2,y:H*0.18,text:'全消し球が降ってくる！',t:0,life:90,big:true});
+  }else if(kinds>=3){
+    spawn(WILD,R*1.5+Math.random()*(W-R*3),-R*1.2);
+    fx.push({k:'txt',x:W/2,y:H*0.18,text:'★ばくだん球',t:0,life:80,big:true});
+  }
   const label=common.slice(0,3).join('・')+(common.length>3?' ほか':'');
   fx.push({k:'txt',x:cx,y:cy-R*0.6,text:label,t:0,life:80,big:true});
   fx.push({k:'txt',x:cx,y:cy+R*0.5,text:'+'+pts,t:0,life:60,big:false});
@@ -563,7 +620,7 @@ function commit(){
 /* ---------- drawing ---------- */
 function fontSize(len){return len===1?R*1.1:len===2?R*0.85:len===3?R*0.58:(R*1.5)/len;}
 function bodyPass(b,dark){
-  const h=b.w.hue, L=dark?46:44, sel=b.sel;
+  const h=b.w.wild?((performance.now()/8)%360|0):b.w.hue, L=dark?46:44, sel=b.sel;
   let ox=0;
   if(b.shake>0){ox=Math.sin(b.shake*1.6)*3;b.shake--;}
   const x=b.x+ox,y=b.y,r=R*(sel?1.08:1);
@@ -604,6 +661,15 @@ function draw(){
   for(const b of balls) labelPass(b);
   for(let i=fx.length-1;i>=0;i--){
     const f=fx[i]; f.t++;
+    if(f.k==='ring'){
+      if(f.t>18){fx.splice(i,1);continue;}
+      const a=1-f.t/18;
+      ctx.globalAlpha=a;
+      ctx.strokeStyle='#FFD25A';ctx.lineWidth=6;
+      ctx.beginPath();ctx.arc(f.x,f.y,f.r*(0.3+0.7*f.t/18),0,TAU);ctx.stroke();
+      ctx.globalAlpha=1;
+      continue;
+    }
     if(f.k==='pop'){
       const life=14; if(f.t>life){fx.splice(i,1);continue;}
       const a=1-f.t/life, r=R*(1+f.t*0.06);
@@ -686,7 +752,7 @@ function showResult(){
   $('r-chains').textContent=stats.chains;
   $('r-best').textContent=stats.best;
   const counts=new Map();
-  balls.forEach(b=>counts.set(b.w.i,(counts.get(b.w.i)||0)+1));
+  balls.forEach(b=>{if(!b.w.wild)counts.set(b.w.i,(counts.get(b.w.i)||0)+1);});
   const list=Array.from(counts.entries()).sort((a,b)=>b[1]-a[1]||a[0]-b[0]);
   const seen=appeared.filter(v=>v>0).length;
   $('r-head').textContent='つなげなかった助動詞（'+list.length+'種／出てきたのは'+seen+'種）';
@@ -715,8 +781,8 @@ function showResult(){
 }
 
 /* ---------- records: Google spreadsheet (Apps Script) or this device ---------- */
-const SHEET_API='https://script.google.com/macros/s/AKfycbxOuUXeSuDjxoVcYVvNNXqqh7JuB34dH5fe5PmxM2k7Bv3cQIU5LCctYVCy7Fe3KcIq/exec';        // ← Apps Script の「ウェブアプリのURL」をここに貼る（例: https://script.google.com/macros/s/xxxx/exec）
-const SHEET_VIEW_URL='https://docs.google.com/spreadsheets/d/1CkJobLJAdukxB8k7mTXc8BmcXuwwOSXMQ10X9ltpm1Q/edit?gid=0#gid=0';   // ← （任意）スプレッドシートそのもののURL
+const SHEET_API='';        // ← Apps Script の「ウェブアプリのURL」をここに貼る（例: https://script.google.com/macros/s/xxxx/exec）
+const SHEET_VIEW_URL='';   // ← （任意）スプレッドシートそのもののURL
 let playerName='', lastRank=null, flushing=false;
 const rankEl=$('rank'), rankMsg=$('rank-msg'), nameEl=$('name');
 try{nameEl.value=localStorage.getItem('jt-name')||'';}catch(e){}
