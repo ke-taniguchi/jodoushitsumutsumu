@@ -117,7 +117,7 @@ body{
   padding-left:max(16px, env(safe-area-inset-left, 0px));
   padding-right:max(16px, env(safe-area-inset-right, 0px));
 }
-.app{max-width:480px; margin:0 auto; display:flex; flex-direction:column; gap:14px}
+.app{max-width:640px; margin:0 auto; display:flex; flex-direction:column; gap:14px}
 .screen{display:flex; flex-direction:column; gap:12px}
 .top{display:flex; align-items:baseline; justify-content:space-between; gap:12px}
 h1{margin:0; font-size:1.35rem; font-weight:900; letter-spacing:.06em}
@@ -169,6 +169,14 @@ p{margin:0}
 .chaininfo .more{color:var(--ink2); font-size:.8rem}
 .chaininfo.warn{border-color:var(--hot)}
 .chaininfo .warnmsg{color:var(--hot); font-weight:700}
+.update{background:var(--surface); border:1px solid var(--line); border-left:5px solid var(--gold); border-radius:14px; padding:12px 14px; display:flex; flex-direction:column; gap:6px}
+.update-h{display:flex; justify-content:space-between; align-items:baseline; gap:8px}
+.update-h b{font-size:.9rem; font-weight:900}
+.update-h time{font-size:.75rem; color:var(--ink2); font-variant-numeric:tabular-nums}
+.update ul{margin:0; padding-left:1.2em; display:flex; flex-direction:column; gap:3px; font-size:.84rem; line-height:1.5}
+.legend{display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; font-size:.74rem; color:var(--ink2); font-variant-numeric:tabular-nums}
+.legend span{white-space:nowrap}
+.legend i{display:inline-block; width:.9em; height:.9em; border-radius:50%; margin-right:4px; vertical-align:-1px}
 .boardwrap{border-radius:20px; overflow:hidden; border:1px solid var(--line); background:var(--board); line-height:0; display:flex; justify-content:center}
 #board{display:block; max-width:100%; height:auto; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:pointer}
 
@@ -221,6 +229,14 @@ details.how .rules{margin-top:8px}
   </div>
 
   <section id="screen-start" class="screen">
+    <aside class="update" aria-label="アップデート情報">
+      <div class="update-h"><b>アップデート情報</b><time datetime="2026-12-04">2026/12/04</time></div>
+      <ul>
+        <li>★玉の爆発範囲が大きくなり、範囲内の★玉が連鎖して爆発するようになった</li>
+        <li>玉を小さくして、盤面に表示できる玉を多くした</li>
+        <li>1個あたりの得点を、他の玉とのつながりづらさを基準に調整した。それに伴って色も変えた</li>
+      </ul>
+    </aside>
     <div class="card">
       <div>
         <div class="demo" id="demo" aria-hidden="true"><span class="link"></span></div>
@@ -251,7 +267,9 @@ details.how .rules{margin-top:8px}
         <li>助動詞の球が上から転がってくる</li>
         <li>同じ意味をもつ球を、指やマウスでなぞって3つ以上つなぐと消える</li>
         <li>時間切れのあと、つなげなかった助動詞を意味つきで復習できる</li>
-        <li>違う助動詞を3〜4種類つないで消すと「★ばくだん球」が降ってくる。タップするとまわりの球をまとめて壊せて、1個500点</li>
+        <li>球の色は1個の点数を表す（青＝低い、赤＝高い）。盤の下に色と点の一覧がある</li>
+        <li>同じ意味でつなげられる相手の助動詞が少ないほど</li>つなぎにくいので、1個の点が高い（相手0種＝200点、7種＝60点）</li>
+        <li>違う助動詞を3〜4種類つないで消すと「★ばくだん球」が降ってくる。タップするとまわりの球をまとめて壊せて、1個500点。範囲にほかの★があると連鎖して爆発する</li>
         <li>5種類以上をつないで消すと「全」の文字の「全消し球」が降ってくる。タップすると盤面の球がすべて消え、1個500点</li>
         <li>同じ名前で遊ぶと、ベストスコアがランキングに残る</li>
       </ul>
@@ -266,6 +284,7 @@ details.how .rules{margin-top:8px}
     </div>
     <div class="chaininfo" id="info" aria-live="polite"></div>
     <div class="boardwrap"><canvas id="board" aria-label="助動詞の球が入ったゲーム盤"></canvas></div>
+    <div class="legend" id="legend" aria-label="球の色と点数"></div>
     <button type="button" class="btn ghost" id="btn-quit">やめる</button>
   </section>
 
@@ -325,6 +344,29 @@ const WORDS=[
 const TAU=Math.PI*2;
 const $=id=>document.getElementById(id);
 WORDS.forEach((o,i)=>{o.i=i;o.len=Array.from(o.w).length;o.hue=Math.round((i*137.508)%360);o.set=new Set(o.mean);});
+/* 球1個の点数: つなげられる相手（意味が1つでも重なる別の助動詞）が少ないほど高く、多いほど低くする */
+const PTS_TOP=200, PTS_STEP=20, PTS_MIN=50;   // 相手0種=200点、1種増えるごとに20点ずつ下がり、下限50点
+WORDS.forEach(o=>{
+  o.partners=WORDS.filter(p=>p!==o&&p.mean.some(m=>o.set.has(m))).length;
+  o.pts=Math.max(PTS_MIN,PTS_TOP-o.partners*PTS_STEP);
+  // 球の色は点数で決める: 低い=青、高い=赤（色相220→0）
+  o.hue=Math.round(220-(o.pts-PTS_MIN)/(PTS_TOP-PTS_MIN)*220);
+});
+(function(){
+  const lg=$('legend'); if(!lg) return;
+  const lab=document.createElement('span'); lab.textContent='色＝1個の点'; lg.appendChild(lab);
+  Array.from(new Set(WORDS.map(o=>o.pts))).sort((a,b)=>a-b).forEach(p=>{
+    const w=WORDS.find(o=>o.pts===p);
+    const s=document.createElement('span'), d=document.createElement('i');
+    d.style.background='hsl('+w.hue+', 68%, 48%)';
+    s.appendChild(d); s.appendChild(document.createTextNode(String(p)));
+    lg.appendChild(s);
+  });
+})();
+function chainPts(arr){
+  let s=0; arr.forEach(b=>{s+=b.w.pts||0;});
+  return s+Math.pow(Math.max(0,arr.length-3),2)*40;   // 長くつなぐほどの追加点は今までどおり
+}
 /* ばくだん球: 違う助動詞を3種類以上つないで消すと1つ降ってくる。タップで周囲を壊す */
 const WILD={w:'★',mean:[],conn:'',i:-1,len:1,hue:45,set:new Set(),wild:true};
 /* 全消し球: 5種類以上を同時に消すと1つ降ってくる。タップで盤面の球をすべて壊す */
@@ -349,7 +391,11 @@ const isDark=()=>{const t=document.documentElement.getAttribute('data-theme');re
 const info=$('info'), timeEl=$('time'), scoreEl=$('score'), barFill=$('barfill'), bar=$('bar');
 
 /* ---------- screens / storage ---------- */
-function show(n){['start','play','result'].forEach(k=>{$('screen-'+k).hidden=(k!==n);});window.scrollTo(0,0);}
+function show(n){
+  ['start','play','result'].forEach(k=>{$('screen-'+k).hidden=(k!==n);});
+  const t=document.querySelector('.top'); if(t) t.hidden=(n==='play');   // プレイ中は上の見出しを隠して盤を広くする
+  window.scrollTo(0,0);
+}
 function loadBest(){try{return parseInt(localStorage.getItem('jt-best')||'0',10)||0;}catch(e){return 0;}}
 function saveBest(v){try{localStorage.setItem('jt-best',String(v));}catch(e){}}
 let best=loadBest();
@@ -383,6 +429,7 @@ function infoChain(){
     common.slice(0,4).forEach(m=>{const c=document.createElement('span');c.className='chip';c.textContent=m;info.appendChild(c);});
     if(common.length>4){const o=document.createElement('span');o.className='more';o.textContent='ほか'+(common.length-4);info.appendChild(o);}
   }
+  if(chain.length>=3){const p=document.createElement('span');p.className='more';p.textContent='＋'+chainPts(chain)+'点';info.appendChild(p);}
 }
 function infoWarn(t){
   info.className='chaininfo warn'; info.textContent='';
@@ -390,17 +437,20 @@ function infoWarn(t){
 }
 
 /* ---------- game setup ---------- */
+const BALLS=44;   // 盤面に入る球の目安の数（最初はこの数だけ降ってくる）
 function startGame(){
   show('play');
   const app=document.querySelector('.app');
-  W=Math.min(480,app.clientWidth);
-  H=Math.round(Math.max(360,Math.min(W*1.3,window.innerHeight-210)));
-  R=W/13; dpr=Math.min(window.devicePixelRatio||1,2);
+  W=Math.min(640,app.clientWidth);
+  H=Math.round(Math.max(520,Math.min(W*1.7,window.innerHeight-230)));
+  // 盤面の球の数を先に決め（BALLS個）、盤の広さに合うように球の大きさを決める。
+  // 画面が変わっても最初に降る球の数は変わらない
+  R=Math.max(W/22,Math.min(W/9,Math.sqrt(0.58*0.82*W*H/(Math.PI*BALLS))));
+  dpr=Math.min(window.devicePixelRatio||1,2);
   cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); cv.style.width=W+'px';
   ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
-  // 盤面の最大数: 以前の約1.2倍。ボーナスで降る球は、さらにその1.15倍まで
-  target=Math.max(26,Math.min(56,Math.round(0.58*1.2*0.82*W*H/(Math.PI*R*R))));
-  hardMax=Math.round(target*1.15); bonus=0;
+  target=BALLS;
+  hardMax=Math.round(target*1.15); bonus=0;   // ボーナスで降る球は、通常の最大数のさらに1.15倍まで
   balls=[];fx=[];chain=[];common=[];msgUntil=0;uid=0;spawnT=0;acc=0;
   score=0;timeLeft=duration;lastSec=-1;lastP=null;
   stats={cleared:0,chains:0,best:0};
@@ -556,7 +606,7 @@ cv.addEventListener('pointercancel',()=>{chain.forEach(b=>{b.sel=false;});chain=
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 
 /* ★をタップ: まわりの球をまとめて壊し、1個500点 */
-const BLAST=3.2;       // 爆発の広さ（球の半径の何倍か）
+const BLAST=3.6;       // 爆発の広さ（球の半径の何倍か）。3.6だと、接している球とそのひとつ外側の球まで届く
 const BOMB_PTS=500;    // ばくだん球で壊した1個あたりの点
 const WIPE_PTS=500;    // 全消し球で壊した1個あたりの点
 function wipeAll(b){
@@ -574,23 +624,32 @@ function wipeAll(b){
 }
 function explode(b){
   if(b.w.wipe){wipeAll(b);return;}
-  const rad=R*BLAST;
-  const hitList=balls.filter(o=>{const dx=o.x-b.x,dy=o.y-b.y;return dx*dx+dy*dy<=rad*rad;});
+  const rad=R*BLAST, r2=rad*rad;
+  // 範囲に入った別のばくだん球は、その場ですぐ爆発する（連鎖）。全消し球は壊れずに残る
+  const dead=new Set([b]), queue=[b], blasts=[];
+  while(queue.length){
+    const c=queue.shift(); blasts.push(c);
+    for(const o of balls){
+      if(dead.has(o)||o.w.wipe) continue;
+      const dx=o.x-c.x, dy=o.y-c.y;
+      if(dx*dx+dy*dy<=r2){dead.add(o); if(o.w.wild) queue.push(o);}
+    }
+  }
+  const hitList=Array.from(dead);
   const n=hitList.filter(o=>!o.w.wild).length;
   const pts=n*BOMB_PTS;
   score+=pts; stats.cleared+=n;
   hitList.forEach(o=>{fx.push({k:'pop',x:o.x,y:o.y,h:o.w.wild?45:o.w.hue,t:0});});
-  fx.push({k:'ring',x:b.x,y:b.y,t:0,r:rad});
-  const dead=new Set(hitList);
+  blasts.forEach(c=>fx.push({k:'ring',x:c.x,y:c.y,t:0,r:rad}));
   balls=balls.filter(o=>!dead.has(o));
-  fx.push({k:'txt',x:b.x,y:b.y-R*0.6,text:'ばくはつ！',t:0,life:70,big:true});
+  fx.push({k:'txt',x:b.x,y:b.y-R*0.6,text:blasts.length>1?'れんさ ×'+blasts.length+'！':'ばくはつ！',t:0,life:70,big:true});
   if(pts>0) fx.push({k:'txt',x:b.x,y:b.y+R*0.5,text:'+'+pts,t:0,life:60,big:false});
   scoreEl.textContent=score;
 }
 
 function commit(){
   const n=chain.length;
-  const pts=n*100+Math.pow(Math.max(0,n-3),2)*40;
+  const pts=chainPts(chain);
   score+=pts; stats.cleared+=n; stats.chains++; stats.best=Math.max(stats.best,n);
   const extra=Math.max(0,n-3)*2;   // 4つ以上つなぐと、超えたぶんの2倍の球がボーナスで降ってくる
   if(extra>0){
@@ -768,7 +827,7 @@ function showResult(){
     ball.className='ball'+(w.len>=3?' l3':'');ball.style.setProperty('--h',w.hue);ball.textContent=w.w;
     const mid=document.createElement('div');
     const m1=document.createElement('p');m1.className='m-mean';m1.textContent=w.mean.join('・');
-    const m2=document.createElement('p');m2.className='m-conn';m2.textContent='接続：'+w.conn;
+    const m2=document.createElement('p');m2.className='m-conn';m2.textContent='つながる相手'+w.partners+'種・1個'+w.pts+'点　接続：'+w.conn;
     mid.appendChild(m1);mid.appendChild(m2);
     const cnt=document.createElement('span');cnt.className='m-n';cnt.textContent='×'+n;
     li.appendChild(ball);li.appendChild(mid);li.appendChild(cnt);
